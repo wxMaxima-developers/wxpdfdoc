@@ -13,6 +13,13 @@ and from version 0.9.0 onwards this project adheres to [Semantic Versioning](htt
 - Added export of any `wxGrid` directly to PDF via `wxPdfDocument::AddGrid()` or `wxPdfDC::DrawGrid()`
 - Added `SetPageBreakHandler()` to `wxPdfListCtrlOptions` and `wxPdfGridOptions`, so that users can draw custom headers and footers on every page of an exported table
 - Added VC++ 2026 build support
+- Added a CI job running the MSVC code analysis (`/analyze`) on the library sources
+
+### Fixed
+
+- Fixed out-of-bounds reads and writes on malformed input: CFF fonts (argument stack, subroutine indices and nesting), LZW streams, PNG predictors and cross-reference streams of imported PDF files, truncated Type1 font files and CID-to-GID map (`.ctg`) files, truncated PNG and JPEG images
+- Fixed `wxPdfDC::DrawSpline()` dereferencing NULL for fewer than two points in release builds
+- Fixed members left uninitialized by constructors (found by the MSVC code analysis); among them the font subsetter's tables, which its destructor deleted even if the font file could not be read
 
 ## [1.4.0] - 2026-05-20
 

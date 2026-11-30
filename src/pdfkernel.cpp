@@ -46,6 +46,12 @@
 class wxPdfGraphicState
 {
 public:
+  wxPdfGraphicState()
+    : m_fontStyle(0), m_fontSizePt(0), m_fontDetails(NULL),
+      m_colourFlag(false), m_lineWidth(0), m_extGState(0)
+  {
+  }
+
   wxString          m_fontFamily;
   int               m_fontStyle;
   double            m_fontSizePt;
@@ -1219,6 +1225,7 @@ wxPdfDocument::PutShaders()
         PutStream(*p);
         Out("endobj");
         gradient->second->SetObjIndex(m_n);
+        break;
       }
       default:
         break;

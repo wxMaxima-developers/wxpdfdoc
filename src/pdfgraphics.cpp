@@ -35,6 +35,7 @@ wxPdfExtGState::wxPdfExtGState(double lineAlpha, double fillAlpha, wxPdfBlendMod
   m_lineAlpha = lineAlpha;
   m_fillAlpha = fillAlpha;
   m_blendMode = blendMode;
+  m_n = 0;
 }
 
 wxPdfExtGState::~wxPdfExtGState()

@@ -175,6 +175,7 @@ wxPdfFontData::GetFontDescription(const wxXmlNode *node, wxPdfFontDescription& f
 wxPdfFontData::wxPdfFontData()
 {
   m_refCount = 0;
+  m_style = wxPDF_FONTSTYLE_REGULAR;
 
   m_type   = wxS("unknown");
   m_family = wxEmptyString;

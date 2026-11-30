@@ -386,11 +386,15 @@ wxPdfEncrypt::wxPdfEncrypt(int revision, int keyLength)
       break;
   }
 
+  m_pValue = 0;
+  m_vValue = 0;
   int j;
   for (j = 0; j < 16; j++)
   {
     m_rc4key[j] = 0;
+    m_encryptionKey[j] = 0;
   }
+  memset(m_rc4last, 0, sizeof(m_rc4last));
 
   m_encryptMetaData = true;
 }

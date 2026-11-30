@@ -991,6 +991,8 @@ wxPdfRijndael::wxPdfRijndael()
   m_mode = ECB;
   m_direction = Encrypt;
   m_uRounds = 0;
+  memset(m_initVector, 0, sizeof(m_initVector));
+  memset(m_expandedKey, 0, sizeof(m_expandedKey));
 }
 
 wxPdfRijndael::~wxPdfRijndael()
@@ -1389,6 +1391,12 @@ void wxPdfRijndael::keySched(UINT8 key[_MAX_KEY_COLUMNS][4])
   // Calculate the necessary round keys
   // The number of calculations depends on keyBits and blockBits
   int uKeyColumns = m_uRounds - 6;
+  // init() only calls this with 10, 12 or 14 rounds, i.e. 4, 6 or 8 key
+  // columns. The indexing below relies on that.
+  if (uKeyColumns < 4 || uKeyColumns > _MAX_KEY_COLUMNS)
+  {
+    return;
+  }
 
   UINT8 tempKey[_MAX_KEY_COLUMNS][4] = { { 0 } };
 

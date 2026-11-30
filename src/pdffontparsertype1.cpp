@@ -51,6 +51,11 @@ wxPdfFontParserType1::wxPdfFontParserType1()
   : wxPdfFontParser()
 {
   m_isPFB = false;
+  m_skipArray = false;
+  m_embedAllowed = false;
+  m_subsetAllowed = false;
+  m_missingWidth = 0;
+  m_fontData = NULL;
   m_privateFound = false;
   m_fontDirAfterPrivate = false;
   m_privateDict = NULL;
@@ -311,8 +316,8 @@ wxPdfFontParserType1::LoadFontData(wxPdfFontData* fontData)
 class GlyphListEntry
 {
 public:
-  GlyphListEntry() {};
-  ~GlyphListEntry() {};
+  GlyphListEntry() : m_gid(0), m_uid(0) {}
+  ~GlyphListEntry() {}
   int m_gid;
   int m_uid;
 };
