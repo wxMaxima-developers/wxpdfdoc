@@ -109,6 +109,13 @@ protected:
   /// Push an entry on the stack
   void PushStack();
 
+  /// Push a number read from the charstring on the stack
+  /**
+  * Arguments beyond the stack's capacity are dropped.
+  * \param value The number to push
+  */
+  void PushArgument(int value);
+
   /// Read a command from the input stream
   void ReadCommand(wxInputStream* stream);
 
@@ -125,6 +132,7 @@ private:
   int                   m_argCount;            ///< argument count
 
   int                   m_numHints;            ///< Number of arguments to the stem operators in a subroutine calculated recursively
+  int                   m_subrDepth;           ///< Nesting depth of the subroutine calls followed by CalcHints
 
   wxPdfSortedArrayInt*  m_hGlobalSubrsUsed;    ///< A HashMap for keeping the Global subroutines used in the font
   wxArrayInt*           m_lGlobalSubrsUsed;    ///< The Global SubroutinesUsed HashMaps as ArrayLists

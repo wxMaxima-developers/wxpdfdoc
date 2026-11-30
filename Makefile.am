@@ -382,6 +382,21 @@ endif
 noinst_PROGRAMS=
 CLEANFILES=
 
+# Automated tests, built and run by "make check".
+# They are run by check-local instead of the TESTS variable, as the latter
+# requires automake's test-driver script, which isn't part of the repository.
+check_PROGRAMS = tests/malformedinput
+
+check-local: $(check_PROGRAMS)
+	./tests/malformedinput$(EXEEXT)
+
+tests_malformedinput_SOURCES = tests/malformedinput.cpp
+tests_malformedinput_CPPFLAGS = -DWXPDFDOC_TEST_FONTDIR='"$(abs_top_srcdir)/lib/fonts"'
+tests_malformedinput_LDADD = $(LDADD)
+if !USE_MSW
+tests_malformedinput_LDFLAGS = -no-install
+endif
+
 if BUILD_SAMPLES
 # Samples (don't need to be installed).
 noinst_PROGRAMS += samples/minimal/minimal

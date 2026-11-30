@@ -196,11 +196,23 @@ static int gs_operatorNamesCount = sizeof(gs_operatorNames) / sizeof(wxStringCha
 class wxPdfCffFontObject
 {
 public:
-  wxPdfCffFontObject() {}
+  wxPdfCffFontObject() : m_type(0), m_intValue(0) {}
   int      m_type;
   int      m_intValue;
   wxString m_strValue;
 };
+
+// The Type 2 charstring format limits the argument stack to 48 entries
+// (Adobe Technical Note #5177, Appendix B). A font that pushes more is
+// malformed; the surplus arguments are dropped instead of being written
+// past the end of the stack.
+static const int gs_maxArgs = 48;
+
+// The Type 2 charstring format limits the nesting of subroutine calls to 10
+// levels (Technical Note #5177, Appendix B). A malformed font whose subroutines
+// call each other in a loop would otherwise make CalcHints recurse until the
+// stack overflows.
+static const int gs_maxSubrDepth = 10;
 
 wxPdfCffDecoder::wxPdfCffDecoder()
 {
@@ -210,8 +222,10 @@ wxPdfCffDecoder::wxPdfCffDecoder()
   m_hGlobalSubrsUsed = NULL;
   m_lGlobalSubrsUsed = NULL;
 
-  m_args = new wxPdfCffFontObject[48];
+  m_args = new wxPdfCffFontObject[gs_maxArgs];
   m_argCount = 0;
+  m_numHints = 0;
+  m_subrDepth = 0;
 }
 
 wxPdfCffDecoder::wxPdfCffDecoder(wxPdfCffIndexArray* globalSubrIndex,
@@ -224,8 +238,10 @@ wxPdfCffDecoder::wxPdfCffDecoder(wxPdfCffIndexArray* globalSubrIndex,
   m_hGlobalSubrsUsed = hGlobalSubrsUsed;
   m_lGlobalSubrsUsed = lGlobalSubrsUsed;
 
-  m_args = new wxPdfCffFontObject[48];
+  m_args = new wxPdfCffFontObject[gs_maxArgs];
   m_argCount = 0;
+  m_numHints = 0;
+  m_subrDepth = 0;
 }
 
 wxPdfCffDecoder::~wxPdfCffDecoder()
@@ -380,11 +396,10 @@ wxPdfCffDecoder::ReadASubr(wxInputStream* stream, int begin, int end,
     // a call to a Lsubr
     if (m_key == wxS("callsubr"))
     {
-      // Verify that arguments are passed
-      if (numArgs > 0)
+      // Verify that arguments are passed and that the subroutine exists
+      int subr = (topElement != NULL) ? topElement->m_intValue + localBias : -1;
+      if (subr >= 0 && (size_t) subr < localSubrIndex.GetCount())
       {
-        // Calc the index of the Subrs
-        int subr = topElement->m_intValue + localBias;
         // If the subr isn't in the HashMap -> Put in
         if (hSubrsUsed.Index(subr) == wxNOT_FOUND)
         {
@@ -404,11 +419,10 @@ wxPdfCffDecoder::ReadASubr(wxInputStream* stream, int begin, int end,
     // a call to a Gsubr
     else if (m_key == wxS("callgsubr"))
     {
-      // Verify that arguments are passed
-      if (numArgs > 0)
+      // Verify that arguments are passed and that the subroutine exists
+      int subr = (topElement != NULL) ? topElement->m_intValue + globalBias : -1;
+      if (m_globalSubrIndex != NULL && subr >= 0 && (size_t) subr < m_globalSubrIndex->GetCount())
       {
-        // Calc the index of the Subrs
-        int subr = topElement->m_intValue + globalBias;
         // If the subr isn't in the HashMap -> Put in
         if (m_hGlobalSubrsUsed->Index(subr) == wxNOT_FOUND)
         {
@@ -538,7 +552,22 @@ wxPdfCffDecoder::PopStack()
 void
 wxPdfCffDecoder::PushStack()
 {
-  m_argCount++;
+  if (m_argCount < gs_maxArgs)
+  {
+    m_argCount++;
+  }
+}
+
+void
+wxPdfCffDecoder::PushArgument(int value)
+{
+  // Malformed fonts may push more arguments than the stack can hold
+  if (m_argCount < gs_maxArgs)
+  {
+    m_args[m_argCount].m_type = 0;
+    m_args[m_argCount].m_intValue = value;
+    m_argCount++;
+  }
 }
 
 void
@@ -556,42 +585,32 @@ wxPdfCffDecoder::ReadCommand(wxInputStream* stream)
     {
       int first = ReadByte(stream) & 0xff;
       int second = ReadByte(stream) & 0xff;
-      m_args[m_argCount].m_type = 0;
-      m_args[m_argCount].m_intValue = first << 8 | second;
-      m_argCount++;
+      PushArgument(first << 8 | second);
       continue;
     }
     if (b0 >= 32 && b0 <= 246) // The byte read is the byte;
     {
-      m_args[m_argCount].m_type = 0;
-      m_args[m_argCount].m_intValue = (int)b0 - 139;
-      m_argCount++;
+      PushArgument((int)b0 - 139);
       continue;
     }
     if (b0 >= 247 && b0 <= 250) // The byte read and the next byte constitute a short int
     {
       unsigned char b1 = ReadByte(stream);
       short item = ((short)b0 - 247)*256 + (short)b1 + 108;
-      m_args[m_argCount].m_type = 0;
-      m_args[m_argCount].m_intValue = item;
-      m_argCount++;
+      PushArgument(item);
       continue;
     }
     if (b0 >= 251 && b0 <= 254)// Same as above except negative
     {
       unsigned char b1 = ReadByte(stream);
       short item = -((short)b0 - 251)*256 - (short)b1 - 108;
-      m_args[m_argCount].m_type = 0;
-      m_args[m_argCount].m_intValue = item;
-      m_argCount++;
+      PushArgument(item);
       continue;
     }
     if (b0 == 255)// The next for bytes represent a double.
     {
       int item = ReadInt(stream);
-      m_args[m_argCount].m_type = 0;
-      m_args[m_argCount].m_intValue = item;
-      m_argCount++;
+      PushArgument(item);
       continue;
     }
     if (b0 <= 31 && b0 != 28) // An operator was found.. Set Key.
@@ -620,6 +639,12 @@ wxPdfCffDecoder::ReadCommand(wxInputStream* stream)
 int
 wxPdfCffDecoder::CalcHints(wxInputStream* stream, int begin, int end, int globalBias, int localBias, wxPdfCffIndexArray& localSubrIndex)
 {
+  if (m_subrDepth >= gs_maxSubrDepth)
+  {
+    return m_numHints;
+  }
+  // Undone on every return path below: there is only one, at the end.
+  m_subrDepth++;
   int beginSubr, endSubr;
   // Goto begining of the subr
   stream->SeekI(begin);
@@ -639,9 +664,10 @@ wxPdfCffDecoder::CalcHints(wxInputStream* stream, int begin, int end, int global
     // a call to a Lsubr
     if (m_key == wxS("callsubr"))
     {
-      if (numArgs > 0)
+      // Verify that arguments are passed and that the subroutine exists
+      int subr = (topElement != NULL) ? topElement->m_intValue + localBias : -1;
+      if (subr >= 0 && (size_t) subr < localSubrIndex.GetCount())
       {
-        int subr = topElement->m_intValue + localBias;
         wxPdfCffIndexElement& localSubr = localSubrIndex[subr];
         beginSubr = localSubr.GetOffset();
         endSubr = beginSubr + localSubr.GetLength();
@@ -652,9 +678,10 @@ wxPdfCffDecoder::CalcHints(wxInputStream* stream, int begin, int end, int global
     // a call to a Gsubr
     else if (m_key == wxS("callgsubr"))
     {
-      if (numArgs > 0)
+      // Verify that arguments are passed and that the subroutine exists
+      int subr = (topElement != NULL) ? topElement->m_intValue + globalBias : -1;
+      if (m_globalSubrIndex != NULL && subr >= 0 && (size_t) subr < m_globalSubrIndex->GetCount())
       {
-        int subr = topElement->m_intValue + globalBias;
         wxPdfCffIndexElement& globalSubr = (*m_globalSubrIndex)[subr];
         beginSubr = globalSubr.GetOffset();
         endSubr = beginSubr + globalSubr.GetLength();
@@ -685,5 +712,6 @@ wxPdfCffDecoder::CalcHints(wxInputStream* stream, int begin, int end, int global
       }
     }
   }
+  m_subrDepth--;
   return m_numHints;
 }

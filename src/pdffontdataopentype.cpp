@@ -215,24 +215,19 @@ wxPdfFontDataOpenTypeUnicode::LoadFontMetrics(wxXmlNode* root)
     }
     if (ctgStream)
     {
-      size_t ctgLen;
-      unsigned char* cc2gn = nullptr;
+      // The map has two bytes for each of the 0xFFFF character ids read
+      // below. A shorter (truncated or damaged) file leaves the rest of
+      // the characters unmapped instead of being read past its end.
+      static const size_t CC2GNSIZE = 2 * 0xFFFF;
+      unsigned char* cc2gn = new unsigned char[CC2GNSIZE]();
       if (compressed)
       {
         wxZlibInputStream zin(*ctgStream);
-        wxMemoryOutputStream zout;
-        zout.Write(zin);
-        zout.Close();
-        wxMemoryInputStream cid2gidStream(zout);
-        ctgLen = cid2gidStream.GetSize();
-        cc2gn = new unsigned char[ctgLen];
-        cid2gidStream.Read(cc2gn, ctgLen);
+        zin.Read(cc2gn, CC2GNSIZE);
       }
       else
       {
-        ctgLen = ctgStream->GetSize();
-        cc2gn = new unsigned char[ctgLen];
-        ctgStream->Read(cc2gn, ctgLen);
+        ctgStream->Read(cc2gn, CC2GNSIZE);
       }
       delete ctgFile;
 

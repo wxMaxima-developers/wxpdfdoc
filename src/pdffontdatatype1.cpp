@@ -24,6 +24,7 @@
 #include <wx/filename.h>
 #include <wx/filesys.h>
 #include <wx/zstream.h>
+#include <climits>
 
 #include "wx/pdfencoding.h"
 #include "wx/pdffontdatatype1.h"
@@ -435,38 +436,54 @@ bool
 wxPdfFontDataType1::CompressFontData(wxOutputStream* fontData, wxInputStream* pfbFile)
 {
   bool ok = true;
-  size_t len = pfbFile->GetLength();
+  wxFileOffset fileLength = pfbFile->GetLength();
+  if (fileLength <= 0 || fileLength > INT_MAX)
+  {
+    wxLogError(wxString(wxS("wxPdfFontDataType1::CompressFontData: ")) +
+               wxString(_("Font file does not seem to be valid Type1, font embedding not possible.")));
+    return false;
+  }
+  // The lengths are checked against what was actually read before each
+  // step below, so that a truncated or damaged font file can't make the
+  // code read past the end of the buffer.
+  size_t len = (size_t) fileLength;
   // Find first two sections and discard third one
   unsigned char* buffer = new unsigned char[len];
   unsigned char* buf1 = buffer;
   unsigned char* buf2;
-  pfbFile->Read(buffer, len);
-  unsigned char first = buffer[0];
+  len = pfbFile->Read(buffer, len).LastRead();
+  unsigned char first = (len > 0) ? buffer[0] : 0;
+  // len1 and len2 are the numbers of bytes available from buf1 and buf2
+  size_t len1 = len;
   if (first == 128)
   {
     // Strip first binary header
-    buf1 += 6;
-    len -= 6;
+    size_t headerLen = (len1 < 6) ? len1 : 6;
+    buf1 += headerLen;
+    len1 -= headerLen;
   }
   int* f = makeFail("eexec",5);
-  int size1 = (int) findString((char*) buf1, len, "eexec", 5, f);
+  int size1 = (int) findString((char*) buf1, (int) len1, "eexec", 5, f);
   delete [] f;
 
   int size2 = -1;
-  if (size1 >= 0)
+  // The first section ends after "eexec" and the character following it,
+  // which must be present.
+  if (size1 >= 0 && (size_t) size1 + 6 < len1)
   {
     size1 += 6;
     unsigned char second = buf1[size1];
     buf2 = buf1 + size1;
-    len -= size1;
+    size_t len2 = len1 - size1;
     if (first == 128 && second == 128)
     {
       // Strip second binary header
-      buf2 += 6;
-      len -= 6;
+      size_t headerLen = (len2 < 6) ? len2 : 6;
+      buf2 += headerLen;
+      len2 -= headerLen;
     }
     f = makeFail("00000000",8);
-    size2 = (int) findString((char*) buf2, len, "00000000", 8, f);
+    size2 = (int) findString((char*) buf2, (int) len2, "00000000", 8, f);
     delete [] f;
     if (size2 >= 0)
     {
