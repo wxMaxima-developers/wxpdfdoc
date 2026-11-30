@@ -18,6 +18,8 @@ and from version 0.9.0 onwards this project adheres to [Semantic Versioning](htt
 ### Fixed
 
 - Fixed out-of-bounds reads and writes on malformed input: CFF fonts (argument stack, subroutine indices and nesting), LZW streams, PNG predictors and cross-reference streams of imported PDF files, truncated Type1 font files and CID-to-GID map (`.ctg`) files, truncated PNG and JPEG images
+- Fixed the PNG average filter (predictor) of imported PDF files decoding bytes >= 128 of a row's first pixel wrongly
+- Fixed a crash importing a PDF file whose page tree has a missing or mistyped `/Pages`, `/Kids` or page, or a page without `/Type`
 - Fixed `wxPdfDC::DrawSpline()` dereferencing NULL for fewer than two points in release builds
 - Fixed members left uninitialized by constructors (found by the MSVC code analysis); among them the font subsetter's tables, which its destructor deleted even if the font file could not be read
 

@@ -256,6 +256,122 @@ TestXRefStreamMissingEntries()
   CHECK(ImportWithXRefStream(wxS("/Size 2 /W [1 1 1] /Index [0]")) == 0);
 }
 
+// The PNG predictors of a stream (here: a cross-reference stream) reconstruct
+// each byte from its neighbours. For the average filter (type 3), the bytes of
+// a row's first pixel used to be reconstructed from the byte above them as a
+// signed char, which went wrong for values >= 128 (PNG halves them unsigned).
+// The file below has one-byte rows (/W [0 1 0]: only an offset) and objects
+// at offsets >= 128, so the old code read wrong offsets and found no page.
+static void
+TestXRefStreamAveragePredictor()
+{
+  std::string pdf = "%PDF-1.5\n%";
+  // Pad the header so that the first object starts at offset 128
+  pdf += std::string(128 - pdf.size() - 1, 'x') + "\n";
+  int offsets[3];
+  offsets[0] = (int) pdf.size();
+  pdf += "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n";
+  offsets[1] = (int) pdf.size();
+  pdf += "2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n";
+  offsets[2] = (int) pdf.size();
+  pdf += "3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>\nendobj\n";
+  CHECK(offsets[0] >= 128 && offsets[2] < 256);
+
+  // Each row: the filter type (3 = average) and the offset minus half the
+  // offset in the row above (0 above the first row)
+  wxMemoryOutputStream compressed;
+  {
+    wxZlibOutputStream zip(compressed);
+    int above = 0;
+    for (int k = 0; k < 3; ++k)
+    {
+      unsigned char row[2] = { 3, (unsigned char) ((offsets[k] - above / 2) & 0xff) };
+      zip.Write(row, sizeof(row));
+      above = offsets[k];
+    }
+  }
+  wxStreamBuffer* buffer = compressed.GetOutputStreamBuffer();
+  std::string data((const char*) buffer->GetBufferStart(), buffer->GetBufferSize());
+
+  size_t xrefOffset = pdf.size();
+  pdf += "4 0 obj\n<</Type/XRef/Size 5/Index[1 3]/W[0 1 0]/Root 1 0 R"
+         "/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns 1>>";
+  pdf += wxString::Format(wxS("/Length %d>>\nstream\n"), (int) data.size()).utf8_str();
+  pdf += data;
+  pdf += "\nendstream\nendobj\n";
+  pdf += wxString::Format(wxS("startxref\n%d\n%%%%EOF\n"), (int) xrefOffset).utf8_str();
+
+  wxString dir = TempDir();
+  wxString fileName = dir + wxFileName::GetPathSeparator() + wxS("average.pdf");
+  WriteFile(fileName, pdf);
+  wxPdfDocument doc;
+  CHECK(doc.SetSourceFile(fileName) == 1);
+  wxRemoveFile(fileName);
+  wxFileName::Rmdir(dir);
+}
+
+// ----------------------------------------------------------------------------
+// Page tree of imported PDF files
+// ----------------------------------------------------------------------------
+
+// Builds a PDF file from the given object bodies (object 1 is the catalog)
+// with an ordinary cross-reference table, and tries to import it.
+static int
+ImportObjects(const char* const* objects, int count)
+{
+  std::string pdf = "%PDF-1.4\n";
+  std::string xref = wxString::Format(wxS("xref\n0 %d\n0000000000 65535 f \n"), count + 1).utf8_str().data();
+  for (int k = 0; k < count; ++k)
+  {
+    xref += wxString::Format(wxS("%010d 00000 n \n"), (int) pdf.size()).utf8_str();
+    pdf += wxString::Format(wxS("%d 0 obj\n"), k + 1).utf8_str();
+    pdf += objects[k];
+    pdf += "\nendobj\n";
+  }
+  size_t xrefOffset = pdf.size();
+  pdf += xref;
+  pdf += wxString::Format(wxS("trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n"),
+                          count + 1, (int) xrefOffset).utf8_str();
+
+  wxString dir = TempDir();
+  wxString fileName = dir + wxFileName::GetPathSeparator() + wxS("pagetree.pdf");
+  WriteFile(fileName, pdf);
+  wxPdfDocument doc;
+  int pages = doc.SetSourceFile(fileName);
+  wxRemoveFile(fileName);
+  wxFileName::Rmdir(dir);
+  return pages;
+}
+
+#define IMPORT_OBJECTS(objects) ImportObjects(objects, (int) (sizeof(objects) / sizeof(objects[0])))
+
+// The page tree's objects used to be used as dictionaries and arrays without
+// checking that they were (or that they existed at all).
+static void
+TestPageTreeWrongTypes()
+{
+  static const char* const valid[] = {
+    "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>" };
+  CHECK(IMPORT_OBJECTS(valid) == 1);
+  // A page without /Type is still a page
+  static const char* const untypedPage[] = {
+    "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Parent 2 0 R/MediaBox[0 0 100 100]>>" };
+  CHECK(IMPORT_OBJECTS(untypedPage) == 1);
+
+  static const char* const noPages[] = { "<</Type/Catalog>>" };
+  CHECK(IMPORT_OBJECTS(noPages) == 0);
+  static const char* const pagesNotADictionary[] = { "<</Type/Catalog/Pages 2 0 R>>", "42" };
+  CHECK(IMPORT_OBJECTS(pagesNotADictionary) == 0);
+  static const char* const kidsNotAnArray[] = {
+    "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids 5/Count 1>>" };
+  CHECK(IMPORT_OBJECTS(kidsNotAnArray) == 0);
+  static const char* const kidNotADictionary[] = {
+    "<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[5 3 0 R]/Count 1>>", "7" };
+  CHECK(IMPORT_OBJECTS(kidNotADictionary) == 0);
+}
+
 // ----------------------------------------------------------------------------
 // Fonts
 // ----------------------------------------------------------------------------
@@ -316,6 +432,54 @@ static void
 TestTruncatedCtgFileTrueType()
 {
   TestTruncatedCtgFile(gs_fontDir, wxS("raghuhindi.xml"), wxS("RaghuHindi.z"), wxS("RaghuHindi.ctg.z"));
+}
+
+// Truncated Type1 font files must be rejected without reading past their end.
+// Each length below cuts the file at a different point: in the first binary
+// header, in the first section, right after "eexec", in the second binary
+// header and in the second section. The font parser rejects all of them when
+// the font is selected, before the file is split into its sections for
+// embedding (which now checks its offsets, too), so this passes on the old
+// code as well: it pins the behaviour.
+static void
+TestTruncatedType1File()
+{
+  wxString sep = wxFileName::GetPathSeparator();
+  std::string pfb;
+  {
+    wxFFile in(gs_fontDir + sep + wxS("urw-nimbus-cyr.pfb"), wxS("rb"));
+    CHECK(in.IsOpened());
+    wxFileOffset length = in.Length();
+    pfb.resize((size_t) length);
+    CHECK(in.Read(&pfb[0], pfb.size()) == pfb.size());
+  }
+  size_t eexec = pfb.find("eexec");
+  CHECK(eexec != std::string::npos);
+  if (eexec == std::string::npos)
+    return;
+  const size_t lengths[] = { 1, 5, 7, eexec + 2, eexec + 5, eexec + 6,
+                             eexec + 7, eexec + 9, eexec + 100, pfb.size() - 600 };
+
+  wxString dir = TempDir();
+  CHECK(wxCopyFile(gs_fontDir + sep + wxS("urw-nimbus-cyr.afm"), dir + sep + wxS("truncated.afm")));
+  for (size_t k = 0; k < sizeof(lengths) / sizeof(lengths[0]); ++k)
+  {
+    WriteFile(dir + sep + wxS("truncated.pfb"), pfb.substr(0, lengths[k]));
+    wxString alias = wxString::Format(wxS("TruncatedType1_%d"), (int) k);
+    wxPdfFont font = wxPdfFontManager::GetFontManager()->RegisterFont(dir + sep + wxS("truncated.pfb"), alias);
+    if (!font.IsValid())
+      continue;
+    wxPdfDocument doc;
+    doc.AddPage();
+    if (doc.SetFont(alias, wxS(""), 12))
+    {
+      doc.Cell(40, 10, wxS("abc"));
+    }
+    doc.CloseAndGetBuffer();
+  }
+  wxRemoveFile(dir + sep + wxS("truncated.afm"));
+  wxRemoveFile(dir + sep + wxS("truncated.pfb"));
+  wxFileName::Rmdir(dir);
 }
 
 // ----------------------------------------------------------------------------
@@ -406,8 +570,11 @@ main(int argc, char** argv)
   RUN(TestXRefStreamNegativeIndex);
   RUN(TestXRefStreamHugeSize);
   RUN(TestXRefStreamMissingEntries);
+  RUN(TestXRefStreamAveragePredictor);
+  RUN(TestPageTreeWrongTypes);
   RUN(TestTruncatedCtgFileOpenType);
   RUN(TestTruncatedCtgFileTrueType);
+  RUN(TestTruncatedType1File);
   RUN(TestTruncatedImages);
   RUN(TestSplineWithTooFewPoints);
 

@@ -279,27 +279,24 @@ wxPdfParser::DecodePredictor(wxMemoryOutputStream* osIn, wxPdfObject* dicPar)
           curr[i] += prior[i];
         }
         break;
+      // For the average and Paeth filters, the bytes left of a row's first
+      // pixel count as 0 (PNG specification, section 9). Treating them in
+      // the same loop as the rest of the row also gets their bytes right
+      // that are >= 128: the average filter used to halve them as signed
+      // chars.
       case 3: //PNG_FILTER_AVERAGE
-        for (i = 0; i < bytesPerPixel; i++)
+        for (i = 0; i < bytesPerRow; i++)
         {
-          curr[i] += prior[i] / 2;
-        }
-        for (i = bytesPerPixel; i < bytesPerRow; i++)
-        {
-          curr[i] += ((curr[i - bytesPerPixel] & 0xff) + (prior[i] & 0xff))/2;
+          int left = (i >= bytesPerPixel) ? (curr[i - bytesPerPixel] & 0xff) : 0;
+          curr[i] += (char) ((left + (prior[i] & 0xff)) / 2);
         }
         break;
       case 4: //PNG_FILTER_PAETH
-        for (i = 0; i < bytesPerPixel; i++)
+        for (i = 0; i < bytesPerRow; i++)
         {
-          curr[i] += prior[i];
-        }
-
-        for (i = bytesPerPixel; i < bytesPerRow; i++)
-        {
-          int a = curr[i - bytesPerPixel] & 0xff;
+          int a = (i >= bytesPerPixel) ? (curr[i - bytesPerPixel] & 0xff) : 0;
           int b = prior[i] & 0xff;
-          int c = prior[i - bytesPerPixel] & 0xff;
+          int c = (i >= bytesPerPixel) ? (prior[i - bytesPerPixel] & 0xff) : 0;
 
           int p = a + b - c;
           int pa = (p > a) ? p - a : a - p;

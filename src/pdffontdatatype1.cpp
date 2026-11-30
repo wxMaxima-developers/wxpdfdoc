@@ -443,53 +443,49 @@ wxPdfFontDataType1::CompressFontData(wxOutputStream* fontData, wxInputStream* pf
                wxString(_("Font file does not seem to be valid Type1, font embedding not possible.")));
     return false;
   }
-  // The lengths are checked against what was actually read before each
-  // step below, so that a truncated or damaged font file can't make the
-  // code read past the end of the buffer.
-  size_t len = (size_t) fileLength;
+  // All positions below are offsets into the buffer and are checked against
+  // the number of bytes actually read, so that a truncated or damaged font
+  // file can't make the code read past the end of the buffer.
+  const size_t bufferSize = (size_t) fileLength;
   // Find first two sections and discard third one
-  unsigned char* buffer = new unsigned char[len];
-  unsigned char* buf1 = buffer;
-  unsigned char* buf2;
-  len = pfbFile->Read(buffer, len).LastRead();
+  unsigned char* buffer = new unsigned char[bufferSize];
+  size_t len = pfbFile->Read(buffer, bufferSize).LastRead();
+  if (len > bufferSize)
+  {
+    len = bufferSize;
+  }
   unsigned char first = (len > 0) ? buffer[0] : 0;
-  // len1 and len2 are the numbers of bytes available from buf1 and buf2
-  size_t len1 = len;
+  // The first section starts after the binary header of a PFB file
+  size_t start1 = 0;
   if (first == 128)
   {
-    // Strip first binary header
-    size_t headerLen = (len1 < 6) ? len1 : 6;
-    buf1 += headerLen;
-    len1 -= headerLen;
+    start1 = (len < 6) ? len : 6;
   }
   int* f = makeFail("eexec",5);
-  int size1 = (int) findString((char*) buf1, (int) len1, "eexec", 5, f);
+  int size1 = (int) findString((char*) buffer + start1, (int) (len - start1), "eexec", 5, f);
   delete [] f;
 
   int size2 = -1;
   // The first section ends after "eexec" and the character following it,
   // which must be present.
-  if (size1 >= 0 && (size_t) size1 + 6 < len1)
+  size_t start2 = (size1 >= 0) ? start1 + (size_t) size1 + 6 : len;
+  if (start2 < len)
   {
     size1 += 6;
-    unsigned char second = buf1[size1];
-    buf2 = buf1 + size1;
-    size_t len2 = len1 - size1;
+    unsigned char second = buffer[start2];
     if (first == 128 && second == 128)
     {
       // Strip second binary header
-      size_t headerLen = (len2 < 6) ? len2 : 6;
-      buf2 += headerLen;
-      len2 -= headerLen;
+      start2 = (len - start2 < 6) ? len : start2 + 6;
     }
     f = makeFail("00000000",8);
-    size2 = (int) findString((char*) buf2, (int) len2, "00000000", 8, f);
+    size2 = (int) findString((char*) buffer + start2, (int) (len - start2), "00000000", 8, f);
     delete [] f;
     if (size2 >= 0)
     {
       wxZlibOutputStream zFontData(*fontData);
-      zFontData.Write(buf1, size1);
-      zFontData.Write(buf2, size2);
+      zFontData.Write(buffer + start1, size1);
+      zFontData.Write(buffer + start2, size2);
       zFontData.Close();
       m_size1 = size1;
       m_size2 = size2;

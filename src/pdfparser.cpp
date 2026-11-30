@@ -512,8 +512,26 @@ bool
 wxPdfParser::ParsePageTree(wxPdfDictionary* pages)
 {
   bool ok = false;
+  // The objects are checked for the type they need to have, since a damaged
+  // file (or wrong offsets in its cross-reference table) can put anything
+  // here, including nothing at all.
+  if (pages == NULL || pages->GetType() != OBJTYPE_DICTIONARY)
+  {
+    wxLogError(wxString(wxS("wxPdfParser::ParsePageTree: ")) +
+               wxString(_("Cannot find /Kids in current /Page-Dictionary")));
+    return false;
+  }
   // Get the kids dictionary
-  wxPdfArray* kids = (wxPdfArray*) ResolveObject(pages->Get(wxS("Kids")));
+  wxPdfObject* kidsObj = ResolveObject(pages->Get(wxS("Kids")));
+  if (kidsObj != NULL && kidsObj->GetType() != OBJTYPE_ARRAY)
+  {
+    if (kidsObj->IsCreatedIndirect())
+    {
+      delete kidsObj;
+    }
+    kidsObj = NULL;
+  }
+  wxPdfArray* kids = (wxPdfArray*) kidsObj;
   if (kids != NULL)
   {
     size_t nKids = kids->GetSize();
@@ -521,9 +539,22 @@ wxPdfParser::ParsePageTree(wxPdfDictionary* pages)
     ok = true;
     for (j = 0; j < nKids; j++)
     {
-      wxPdfDictionary* page = (wxPdfDictionary*) ResolveObject(kids->Get(j));
-      wxPdfName* type = (wxPdfName*) page->Get(wxS("Type"));
-      if (type->GetName() == wxS("Pages"))
+      wxPdfObject* kid = ResolveObject(kids->Get(j));
+      if (kid == NULL || kid->GetType() != OBJTYPE_DICTIONARY)
+      {
+        wxLogError(wxString(wxS("wxPdfParser::ParsePageTree: ")) +
+                   wxString(_("Invalid page in /Kids.")));
+        if (kid != NULL && kid->IsCreatedIndirect())
+        {
+          delete kid;
+        }
+        ok = false;
+        continue;
+      }
+      wxPdfDictionary* page = (wxPdfDictionary*) kid;
+      wxPdfObject* type = page->Get(wxS("Type"));
+      if (type != NULL && type->GetType() == OBJTYPE_NAME &&
+          ((wxPdfName*) type)->GetName() == wxS("Pages"))
       {
         // If one of the kids is an embedded
         // /Pages array, resolve it as well.
