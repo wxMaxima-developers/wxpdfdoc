@@ -213,7 +213,9 @@ wxPdfParser::DecodePredictor(wxMemoryOutputStream* osIn, wxPdfObject* dicPar)
     bpc = ((wxPdfNumber*) obj)->GetInt();
   }
 
-  if (width <= 0 || colours <= 0 || bpc <= 0)
+  // PNG allows up to 4 components of up to 16 bits each. Checking the ranges
+  // also keeps the products below from overflowing.
+  if (width <= 0 || colours <= 0 || colours > 4 || bpc <= 0 || bpc > 16)
   {
     return osIn;
   }
@@ -221,12 +223,13 @@ wxPdfParser::DecodePredictor(wxMemoryOutputStream* osIn, wxPdfObject* dicPar)
   int bytesPerPixel = (colours * bpc) / 8;
   if (bytesPerPixel < 1)
     bytesPerPixel = 1;
-  int bytesPerRow = (colours * width * bpc + 7) / 8;
-
-  if (bytesPerRow < bytesPerPixel)
+  wxInt64 rowBytes = ((wxInt64) colours * width * bpc + 7) / 8;
+  // A row can't be longer than the data it is decoded from.
+  if (rowBytes < bytesPerPixel || rowBytes > (wxInt64) osIn->GetLength())
   {
     return osIn;
   }
+  int bytesPerRow = (int) rowBytes;
 
   wxMemoryInputStream dataStream(*osIn);
   wxMemoryOutputStream* osOut = new wxMemoryOutputStream();;
@@ -341,12 +344,14 @@ wxPdfParser::LZWDecode(wxMemoryOutputStream* osIn)
 {
   wxMemoryInputStream in(*osIn);
   wxMemoryOutputStream* osOut = new wxMemoryOutputStream();
-  wxPdfLzwDecoder lzw;
-  if (!lzw.Decode(&in, osOut))
+  // The decoder's string table takes about 256 kB: too much for the stack.
+  wxPdfLzwDecoder* lzw = new wxPdfLzwDecoder();
+  if (!lzw->Decode(&in, osOut))
   {
     delete osOut;
     osOut = osIn;
   }
+  delete lzw;
   return osOut;
 }
 
@@ -354,9 +359,15 @@ int wxPdfLzwDecoder::ms_andTable[4] = { 511, 1023, 2047, 4095 };
 
 wxPdfLzwDecoder::wxPdfLzwDecoder()
 {
-  m_bitsToGet = 9;
-  m_nextData  = 0;
-  m_nextBits  = 0;
+  m_dataIn      = NULL;
+  m_dataOut     = NULL;
+  m_dataSize    = 0;
+  m_tableIndex  = 0;
+  m_bitsToGet   = 9;
+  m_bytePointer = 0;
+  m_bitPointer  = 0;
+  m_nextData    = 0;
+  m_nextBits    = 0;
 }
 
 wxPdfLzwDecoder::~wxPdfLzwDecoder()
@@ -436,6 +447,13 @@ wxPdfLzwDecoder::Decode(wxMemoryInputStream* dataIn, wxMemoryOutputStream* dataO
       {
         break;
       }
+      // Right after a reset only the single-byte codes are defined.
+      if (code >= 256)
+      {
+        wxLogError(wxString(wxS("wxPdfLzwDecoder::Decode: ")) +
+                   wxString(_("Invalid LZW code.")));
+        break;
+      }
 
       WriteString(code);
       oldCode = code;
@@ -448,12 +466,21 @@ wxPdfLzwDecoder::Decode(wxMemoryInputStream* dataIn, wxMemoryOutputStream* dataO
         AddStringToTable(oldCode, m_stringTable[code][0]);
         oldCode = code;
       }
-      else
+      else if (code == m_tableIndex && m_tableIndex < WXPDF_LZW_STRINGTABLE_SIZE)
       {
+        // The code that is just being defined: previous string plus its own first byte
         int index = m_tableIndex;
         AddStringToTable(oldCode, m_stringTable[oldCode][0]);
         WriteString(index);
         oldCode = code;
+      }
+      else
+      {
+        // A code not defined yet can't be decoded. Malformed data: stop here
+        // instead of reading table entries that don't exist.
+        wxLogError(wxString(wxS("wxPdfLzwDecoder::Decode: ")) +
+                   wxString(_("Invalid LZW code.")));
+        break;
       }
     }
   }

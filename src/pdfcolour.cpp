@@ -105,6 +105,7 @@ wxPdfColour::wxPdfColour(const wxPdfColour& colour)
 wxPdfColour::wxPdfColour(const wxString& colour, bool intern)
 {
   wxUnusedVar(intern);
+  m_type = wxPDF_COLOURTYPE_UNKNOWN;
   m_colour = colour;
 }
 

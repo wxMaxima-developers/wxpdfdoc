@@ -45,6 +45,11 @@ wxPdfXRefEntry::~wxPdfXRefEntry()
 {
 }
 
+// The largest number of indirect objects a PDF file may have
+// (ISO 32000-1:2008, Annex C.2). Object numbers read from a file that exceed
+// it are invalid; checking them prevents absurd allocations.
+static const int gs_maxObjects = 8388607;
+
 void
 wxPdfParser::ReserveXRef(size_t count)
 {
@@ -906,21 +911,43 @@ wxPdfParser::ParseXRefStream(int ptr, bool setTrailer)
   if (object->GetType() == OBJTYPE_STREAM)
   {
     stm = (wxPdfStream*) object;
-    wxPdfName* type = (wxPdfName*) stm->Get(wxS("Type"));
-    if (type == NULL || type->GetName() != wxS("XRef"))
+    wxPdfObject* type = stm->Get(wxS("Type"));
+    if (type == NULL || type->GetType() != OBJTYPE_NAME ||
+        ((wxPdfName*) type)->GetName() != wxS("XRef"))
     {
       delete object;
       return false;
     }
   }
-  if (stm == NULL || stm->Get(wxS("Size")) == NULL)
+  // Everything read from the stream's dictionary below comes from the file
+  // and is checked before it is used: a damaged or malicious file must not
+  // make the parser index outside the buffers or allocate without limit.
+  wxPdfObject* sizeObj = (stm != NULL) ? stm->Get(wxS("Size")) : NULL;
+  if (sizeObj == NULL || sizeObj->GetType() != OBJTYPE_NUMBER)
   {
     delete object;
     return false;
   }
-  int size = ((wxPdfNumber*) stm->Get(wxS("Size")))->GetInt();
+  int size = ((wxPdfNumber*) sizeObj)->GetInt();
+  // The W array gives the width in bytes of the three fields of each entry.
+  // A field wider than an int can't be decoded into one.
+  wxPdfObject* wObj = stm->Get(wxS("W"));
+  wxPdfArray* w = (wObj != NULL && wObj->GetType() == OBJTYPE_ARRAY) ? (wxPdfArray*) wObj : NULL;
+  int wc[3] = { 0, 0, 0 };
+  bool valid = (size >= 0 && size <= gs_maxObjects && w != NULL && w->GetSize() >= 3);
+  for (k = 0; valid && k < 3; ++k)
+  {
+    wxPdfObject* wk = w->Get(k);
+    valid = (wk != NULL && wk->GetType() == OBJTYPE_NUMBER);
+    if (valid)
+    {
+      wc[k] = ((wxPdfNumber*) wk)->GetInt();
+      valid = (wc[k] >= 0 && wc[k] <= 4);
+    }
+  }
+  // The Index array consists of pairs of first object number and count
   bool indexAllocated = false;
-  wxPdfArray* index;
+  wxPdfArray* index = NULL;
   wxPdfObject* obj = stm->Get(wxS("Index"));
   if (obj == NULL)
   {
@@ -929,14 +956,29 @@ wxPdfParser::ParseXRefStream(int ptr, bool setTrailer)
     index->Add(0);
     index->Add(size);
   }
-  else
+  else if (obj->GetType() == OBJTYPE_ARRAY && ((wxPdfArray*) obj)->GetSize() % 2 == 0)
   {
     index = (wxPdfArray*) obj;
   }
-  wxPdfArray* w = (wxPdfArray*) stm->Get(wxS("W"));
+  for (idx = 0; valid && index != NULL && (size_t) idx < index->GetSize(); ++idx)
+  {
+    wxPdfObject* entry = index->Get(idx);
+    valid = (entry != NULL && entry->GetType() == OBJTYPE_NUMBER);
+  }
+  if (!valid || index == NULL)
+  {
+    wxLogError(wxString(wxS("wxPdfParser::ParseXRefStream: ")) +
+               wxString(_("Invalid cross-reference stream.")));
+    if (indexAllocated)
+    {
+      delete index;
+    }
+    delete object;
+    return false;
+  }
   int prev = -1;
   obj = stm->Get(wxS("Prev"));
-  if (obj != NULL)
+  if (obj != NULL && obj->GetType() == OBJTYPE_NUMBER)
   {
     prev = ((wxPdfNumber* )obj)->GetInt();
   }
@@ -953,22 +995,25 @@ wxPdfParser::ParseXRefStream(int ptr, bool setTrailer)
   char* buffer = new char[inLength];
   streamBytes.Read(buffer, inLength);
 
-  int bptr = 0;
-  int wc[3];
-  for (k = 0; k < 3; ++k)
-  {
-    wc[k] = ((wxPdfNumber*) (w->Get(k)))->GetInt();
-  }
+  size_t bptr = 0;
+  const size_t entryLength = wc[0] + wc[1] + wc[2];
   for (idx = 0; (size_t) idx < index->GetSize(); idx += 2)
   {
     int start = ((wxPdfNumber*) (index->Get(idx)))->GetInt();
     int length = ((wxPdfNumber*) (index->Get(idx + 1)))->GetInt();
+    // Object numbers beyond the PDF limit can't be valid
+    if (start < 0 || length < 0 || length > gs_maxObjects - start)
+    {
+      wxLogError(wxString(wxS("wxPdfParser::ParseXRefStream: ")) +
+                 wxString(_("Invalid cross-reference stream.")));
+      break;
+    }
     ReserveXRef(start+length);
     while (length-- > 0)
     {
       wxPdfXRefEntry& xrefEntry = m_xref[start];
       int type = 1;
-      if (bptr + wc[0] + wc[1] + wc[2] <= (int) inLength)
+      if (bptr + entryLength <= inLength)
       {
         if (wc[0] > 0)
         {
@@ -1582,6 +1627,10 @@ wxPdfParser::GetStreamBytesRaw(wxPdfStream* stream)
 wxPdfTokenizer::wxPdfTokenizer(wxInputStream* inputStream)
 {
   m_inputStream = inputStream;
+  m_type = 0;
+  m_reference = 0;
+  m_generation = 0;
+  m_hexString = false;
 }
 
 wxPdfTokenizer::~wxPdfTokenizer()

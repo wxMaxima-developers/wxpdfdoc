@@ -69,7 +69,11 @@ wxPdfFontDetails::~wxPdfFontDetails()
   }
 }
 
+// Copying isn't supported: a copy is empty. Its pointers must be valid all the
+// same, since the destructor deletes them.
 wxPdfFontDetails::wxPdfFontDetails(const wxPdfFontDetails&)
+  : m_index(0), m_n(0), m_fn(0), m_ndiff(0),
+    m_usedGlyphs(NULL), m_subsetGlyphs(NULL)
 {
 }
 

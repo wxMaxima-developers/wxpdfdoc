@@ -114,6 +114,16 @@ private:
 wxPdfFontSubsetCff::wxPdfFontSubsetCff(const wxString& fileName)
 {
   m_fileName = fileName;
+  m_inFont = NULL;
+  m_outFont = NULL;
+  m_numGlyphs = 0;
+  m_numGlyphsUsed = 0;
+  m_includeCmap = false;
+  m_isCid = false;
+  m_hdrSize = 0;
+  m_numFontDicts = 0;
+  m_numSubsetFontDicts = 0;
+  m_globalBias = 0;
 
   m_topDict = new wxPdfCffDictionary();
   m_privateDict = new wxPdfCffDictionary();

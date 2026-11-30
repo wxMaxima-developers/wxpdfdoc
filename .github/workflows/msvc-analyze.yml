@@ -1,0 +1,68 @@
+name: MSVC code analysis
+
+# Compiles the library's own sources with the Microsoft compiler's static
+# analysis (/analyze, also known as PREfast) and the rule set Visual Studio
+# recommends for native code (which includes the C++ Core Guidelines checker),
+# and fails if it reports anything. Nothing is linked: the analysis only needs
+# the compiler, so the prebuilt wxWidgets headers and setup.h suffice.
+#
+# The bundled third-party libraries (thirdparty/woff2, thirdparty/zint) are not
+# analysed: they are maintained elsewhere.
+
+on:
+  push:
+    branches:
+    - main
+  pull_request:
+    branches:
+    - main
+
+jobs:
+  analyze:
+    runs-on: windows-latest
+    env:
+      WXVERSION: 3.2.8
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      with:
+        # For a pull request, analyse the branch itself rather than its merge
+        # into main, so that every finding is one the branch can fix.
+        ref: ${{ github.event.pull_request.head.sha }}
+    - name: Set up the Visual Studio command prompt
+      uses: ilammy/msvc-dev-cmd@v1
+    - name: Get the wxWidgets headers
+      shell: pwsh
+      run: |
+        $base = "https://github.com/wxWidgets/wxWidgets/releases/download/v$env:WXVERSION"
+        curl -sSfL -o headers.7z "$base/wxWidgets-$env:WXVERSION-headers.7z"
+        curl -sSfL -o dev.7z "$base/wxMSW-$($env:WXVERSION)_vc14x_x64_Dev.7z"
+        7z x headers.7z -owx -y | Out-Null
+        7z x dev.7z -owx -y | Out-Null
+    - name: Analyse
+      shell: pwsh
+      run: |
+        $ruleset = Join-Path $env:VSINSTALLDIR "Team Tools\Static Analysis Tools\Rule Sets\NativeRecommendedRules.ruleset"
+        $sources = @(Get-ChildItem src\*.cpp, src\crypto\*.cpp, src\woff\*.cpp)
+        # C++17: from there on wxFALLTHROUGH is [[fallthrough]], which the
+        # analysis recognises as a deliberate fall-through (C26819).
+        $flags = @(
+          '/nologo', '/c', '/EHsc', '/std:c++17', '/utf-8', '/Foobj\\',
+          '/D__WXMSW__', '/DWXUSINGDLL', '/DWXMAKINGDLL_PDFDOC', '/D_UNICODE', '/DUNICODE',
+          '/D_WINDOWS', '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_DEPRECATE',
+          '/Iinclude', '/Isrc', '/Ithirdparty\woff2\include',
+          '/Ithirdparty\zint\backend', '/Ithirdparty\zint\backend\fonts',
+          # wxWidgets' headers are not ours to analyse.
+          '/external:W0', '/external:Iwx\include', '/external:Iwx\lib\vc14x_x64_dll\mswu',
+          '/analyze', '/analyze:external-', '/analyze:plugin', 'EspXEngine.dll',
+          '/analyze:ruleset', $ruleset
+        )
+        New-Item -ItemType Directory -Force obj | Out-Null
+        $log = foreach ($src in $sources) { & cl.exe @flags $src.FullName 2>&1 }
+        $warnings = $log | Select-String -Pattern ': warning C(6|26|28|33)\d+' |
+          ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique
+        $errors = $log | Select-String -Pattern ': (fatal )?error '
+        $errors | ForEach-Object { $_.Line }
+        Write-Output "$(@($warnings).Count) analysis warnings"
+        $warnings
+        if ($errors -or $warnings) { exit 1 }

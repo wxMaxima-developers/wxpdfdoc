@@ -34,6 +34,22 @@ wxPdfFontSubsetTrueType::wxPdfFontSubsetTrueType(const wxString& fileName,
   m_fontIndex = fontIndex;
   m_includeCmap = false;
   m_isMacCoreText = isMacCoreText;
+  // The destructor deletes the tables, which are only created if the font
+  // could be read: they must be NULL until then.
+  m_usedGlyphs = NULL;
+  m_inFont = NULL;
+  m_outFont = NULL;
+  m_glyfTableOffset = 0;
+  m_locaTableIsShort = false;
+  m_locaTable = NULL;
+  m_locaTableSize = 0;
+  m_locaTableRealSize = 0;
+  m_newGlyfTable = NULL;
+  m_newGlyfTableSize = 0;
+  m_newGlyfTableRealSize = 0;
+  m_newLocaTable = NULL;
+  m_newLocaTableStream = NULL;
+  m_newLocaTableStreamSize = 0;
 }
 
 wxPdfFontSubsetTrueType::~wxPdfFontSubsetTrueType()

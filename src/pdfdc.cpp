@@ -774,10 +774,13 @@ void
 wxPdfDCImpl::DoDrawSpline(const wxPointList* points)
 {
   wxCHECK_RET(m_pdfDocument, wxS("Invalid PDF DC"));
+  // The code below dereferences the first two points unconditionally, so
+  // these checks must survive release builds, where wxASSERT is a no-op.
+  // Two points suffice: they result in a straight line, as with wxMSW.
+  wxCHECK_RET(points, wxS("NULL pointer to spline points?"));
+  wxCHECK_RET(points->GetCount() >= 2, wxS("incomplete list of spline points?"));
   SetupPen();
   SetupAlpha();
-  wxASSERT_MSG( points, wxS("NULL pointer to spline points?") );
-  wxASSERT_MSG( points->GetCount() > 2 , wxS("incomplete list of spline points?") );
 #if 0
   wxPoint* p;
   wxPdfArrayDouble xp, yp;

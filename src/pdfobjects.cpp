@@ -122,6 +122,7 @@ wxPdfString::wxPdfString(const wxString& value)
 : wxPdfObject(OBJTYPE_STRING)
 {
   m_value = value;
+  m_isHexString = false;
 }
 
 wxPdfString::~wxPdfString()
