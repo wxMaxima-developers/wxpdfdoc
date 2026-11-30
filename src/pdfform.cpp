@@ -42,6 +42,10 @@ wxPdfAnnotationObject::wxPdfAnnotationObject(int objectId, int generationId)
   : wxPdfIndirectObject(objectId, generationId)
 {
   SetType(wxPDF_OBJECT_ANNOTATION);
+  m_x = 0;
+  m_y = 0;
+  m_w = 0;
+  m_h = 0;
 }
 
 wxPdfAnnotationObject::~wxPdfAnnotationObject()
@@ -61,6 +65,7 @@ wxPdfAnnotationWidget::wxPdfAnnotationWidget(int objectId, int generationId)
   : wxPdfAnnotationObject(objectId, generationId)
 {
   SetType(wxPDF_OBJECT_WIDGET);
+  m_borderWidth = 1;
 }
 
 wxPdfAnnotationWidget::~wxPdfAnnotationWidget()
@@ -71,6 +76,7 @@ wxPdfCheckBox::wxPdfCheckBox(int objectId, int generationId)
   : wxPdfAnnotationWidget(objectId, generationId)
 {
   SetType(wxPDF_OBJECT_WIDGET_CHECKBOX);
+  m_checked = false;
 }
 
 wxPdfCheckBox::~wxPdfCheckBox()
@@ -110,6 +116,7 @@ wxPdfRadioButton::wxPdfRadioButton(int objectId, int index, int generationId)
 {
   SetType(wxPDF_OBJECT_WIDGET_RADIOBUTTON);
   m_index = index;
+  m_parent = NULL;
 }
 
 wxPdfRadioButton::~wxPdfRadioButton()
@@ -143,6 +150,7 @@ wxPdfTextField::wxPdfTextField(int objectId,
   m_fontindex = fontindex;
   m_fontsize  = fontsize;
   m_value = value;
+  m_multiline = false;
 }
 
 wxPdfTextField::~wxPdfTextField()

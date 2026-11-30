@@ -7,6 +7,8 @@
 
 // SASLprep. Adapted from PostgreSQL.
 
+#include <wx/defs.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <cassert>
@@ -164,12 +166,12 @@ pg_utf8_islegal(const unsigned char* source, int length)
     a = source[3];
     if (a < 0x80 || a > 0xBF)
       return false;
-    /* FALL THRU */
+    wxFALLTHROUGH;
   case 3:
     a = source[2];
     if (a < 0x80 || a > 0xBF)
       return false;
-    /* FALL THRU */
+    wxFALLTHROUGH;
   case 2:
     a = source[1];
     switch (*source)
@@ -195,7 +197,7 @@ pg_utf8_islegal(const unsigned char* source, int length)
         return false;
       break;
     }
-    /* FALL THRU */
+    wxFALLTHROUGH;
   case 1:
     a = *source;
     if (a >= 0x80 && a < 0xC2)

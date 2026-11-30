@@ -40,6 +40,22 @@ wxPdfTemplate::wxPdfTemplate(int templateId)
   m_parser    = NULL;
   m_resources = NULL;
   m_used = false;
+
+  m_n = 0;
+  m_x = 0;
+  m_y = 0;
+  m_h = 0;
+  m_w = 0;
+  m_stateSave = 0;
+  m_xSave = 0;
+  m_ySave = 0;
+  m_autoPageBreakSave = false;
+  m_bMarginSave = 0;
+  m_tMarginSave = 0;
+  m_lMarginSave = 0;
+  m_rMarginSave = 0;
+  m_hSave = 0;
+  m_wSave = 0;
 }
 
 wxPdfTemplate::~wxPdfTemplate()

@@ -89,6 +89,7 @@ wxPdfPattern::wxPdfPattern(const wxPdfPattern& pattern)
   m_patternStyle = pattern.m_patternStyle;
   m_drawColour = pattern.m_drawColour;
   m_fillColour = pattern.m_fillColour;
+  m_hasFillColour = pattern.m_hasFillColour;
 
   m_x1 = pattern.m_x1;
   m_y1 = pattern.m_y1;

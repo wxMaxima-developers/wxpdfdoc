@@ -25,6 +25,8 @@
 #include <wx/gifdecod.h>
 #include <wx/wfstream.h>
 #include <wx/zstream.h>
+#include <climits>
+#include <cstring>
 
 #include "wx/pdfdocument.h"
 #include "wx/pdfimage.h"
@@ -53,6 +55,9 @@ wxPdfImage::wxPdfImage(wxPdfDocument* document, int index, const wxString& filen
   m_index    = index;
   m_name     = filename;
   m_maskImage = 0;
+  m_n = 0;
+  m_x = 0;
+  m_y = 0;
   m_isFormObj = false;
   m_fromWxImage = false;
   m_validWxImage = false;
@@ -98,6 +103,9 @@ wxPdfImage::wxPdfImage(wxPdfDocument* document, int index, const wxString& name,
   m_index    = index;
   m_name     = name;
   m_maskImage = 0;
+  m_n = 0;
+  m_x = 0;
+  m_y = 0;
   m_isFormObj = false;
   m_fromWxImage = true;
 
@@ -127,6 +135,9 @@ wxPdfImage::wxPdfImage(wxPdfDocument* document, int index, const wxString& name,
   m_index    = index;
   m_name     = name;
   m_maskImage = 0;
+  m_n = 0;
+  m_x = 0;
+  m_y = 0;
   m_isFormObj = false;
   m_fromWxImage = false;
   m_validWxImage = false;
@@ -255,10 +266,12 @@ wxPdfImage::ParsePNG(wxInputStream* imageStream)
 {
   bool isValid = false;
 
-  // Check signature
-  char buffer[8];
+  // Check signature. The buffer holds binary data, not a C string, so it is
+  // compared with memcmp; it is zeroed so that a truncated file compares
+  // with defined contents.
+  char buffer[8] = { 0 };
   imageStream->Read(buffer,8);
-  if (strncmp(buffer,"\x89PNG\x0D\x0A\x1A\x0A",8) != 0)
+  if (memcmp(buffer,"\x89PNG\x0D\x0A\x1A\x0A",8) != 0)
   {
     // Not a PNG file
     wxLogDebug(wxString(wxS("wxPdfImage::ParsePNG: ")) +
@@ -269,7 +282,7 @@ wxPdfImage::ParsePNG(wxInputStream* imageStream)
   // Read header chunk
   imageStream->Read(buffer,4);
   imageStream->Read(buffer,4);
-  if (strncmp(buffer,"IHDR",4) != 0)
+  if (memcmp(buffer,"IHDR",4) != 0)
   {
     // Incorrect PNG file
     wxLogDebug(wxString(wxS("wxPdfImage::ParsePNG: ")) +
@@ -350,24 +363,25 @@ wxPdfImage::ParsePNG(wxInputStream* imageStream)
   do
   {
     n = ReadIntBE(imageStream);
-    if (n < 0)
+    if (n < 0 || imageStream->Eof())
     {
-      // Invalid chunk size
+      // Invalid chunk size or truncated file
       break;
     }
     imageStream->Read(buffer,4);
-    if (strncmp(buffer,"PLTE",4) == 0)
+    if (memcmp(buffer,"PLTE",4) == 0)
     {
-      // Read palette
+      // Read palette (a second palette replaces the first)
+      delete [] m_pal;
       m_palSize = n;
       m_pal = new char[n];
       imageStream->Read(m_pal,n);
       imageStream->Read(buffer,4);
     }
-    else if (strncmp(buffer,"tRNS",4) == 0)
+    else if (memcmp(buffer,"tRNS",4) == 0)
     {
       // Read transparency info
-      char* t = new char[n];
+      char* t = new char[n]();
       imageStream->Read(t,n);
       if (ct == 0)
       {
@@ -405,9 +419,14 @@ wxPdfImage::ParsePNG(wxInputStream* imageStream)
       imageStream->Read(buffer,4);
       delete [] t;
     }
-    else if (strncmp(buffer,"IDAT",4) == 0)
+    else if (memcmp(buffer,"IDAT",4) == 0)
     {
       // Read image data block
+      if (n > INT_MAX - m_dataSize)
+      {
+        // The image data would exceed the size an int can describe
+        break;
+      }
       int prevSize = m_dataSize;
       char* prevData = m_data;
       m_dataSize += n;
@@ -420,7 +439,7 @@ wxPdfImage::ParsePNG(wxInputStream* imageStream)
       imageStream->Read(m_data+prevSize,n);
       imageStream->Read(buffer,4);
     }
-    else if (strncmp(buffer,"IEND",4) == 0)
+    else if (memcmp(buffer,"IEND",4) == 0)
     {
       break;
     }
@@ -492,9 +511,9 @@ wxPdfImage::ParseJPG(wxInputStream* imageStream)
   m_dataSize = 0;
   m_data     = NULL;
 
-  unsigned char buffer[3];
+  unsigned char buffer[3] = { 0 };
   imageStream->Read(buffer,3);
-  if (strncmp((const char*) buffer,"\xff\xd8\xff",3) != 0)
+  if (memcmp(buffer,"\xff\xd8\xff",3) != 0)
   {
     // Not a JPEG file
     wxLogDebug(wxString(wxS("wxPdfImage::ParseJPG: ")) +

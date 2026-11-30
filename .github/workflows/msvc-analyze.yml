@@ -25,6 +25,10 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v4
+      with:
+        # For a pull request, analyse the branch itself rather than its merge
+        # into main, so that every finding is one the branch can fix.
+        ref: ${{ github.event.pull_request.head.sha }}
     - name: Set up the Visual Studio command prompt
       uses: ilammy/msvc-dev-cmd@v1
     - name: Get the wxWidgets headers
@@ -40,8 +44,10 @@ jobs:
       run: |
         $ruleset = Join-Path $env:VSINSTALLDIR "Team Tools\Static Analysis Tools\Rule Sets\NativeRecommendedRules.ruleset"
         $sources = @(Get-ChildItem src\*.cpp, src\crypto\*.cpp, src\woff\*.cpp)
+        # C++17: from there on wxFALLTHROUGH is [[fallthrough]], which the
+        # analysis recognises as a deliberate fall-through (C26819).
         $flags = @(
-          '/nologo', '/c', '/EHsc', '/std:c++14', '/utf-8', '/Foobj\\',
+          '/nologo', '/c', '/EHsc', '/std:c++17', '/utf-8', '/Foobj\\',
           '/D__WXMSW__', '/DWXUSINGDLL', '/DWXMAKINGDLL_PDFDOC', '/D_UNICODE', '/DUNICODE',
           '/D_WINDOWS', '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_DEPRECATE',
           '/Iinclude', '/Isrc', '/Ithirdparty\woff2\include',

@@ -41,6 +41,8 @@ wxPdfLink::wxPdfLink(const wxString& linkURL)
   : m_isRef(false), m_linkRef(0), m_linkURL(linkURL)
 {
   m_isValid = linkURL.Length() > 0;
+  m_page = 0;
+  m_ypos = 0;
 }
 
 wxPdfLink::wxPdfLink(const wxPdfLink& pdfLink)

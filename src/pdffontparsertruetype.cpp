@@ -397,6 +397,13 @@ wxPdfFontParserTrueType::wxPdfFontParserTrueType()
   : wxPdfFontParser()
 {
   m_tableDirectory = new wxPdfTableDirectory();
+  m_directoryOffset = 0;
+  m_embedAllowed = false;
+  m_subsetAllowed = false;
+  m_fontSpecific = false;
+  m_cff = false;
+  m_cffOffset = 0;
+  m_cffLength = 0;
   m_isFixedPitch = false;
   m_cmap10 = nullptr;
   m_cmap31 = nullptr;

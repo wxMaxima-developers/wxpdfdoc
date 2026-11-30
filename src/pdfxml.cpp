@@ -306,6 +306,7 @@ wxPdfTable::wxPdfTable(wxPdfDocument* document)
   m_bodyRowFirst = 0;
   m_bodyRowLast  = 0;
   m_borderWidth = -1;
+  m_border = false;
 }
 
 wxPdfTable::~wxPdfTable()

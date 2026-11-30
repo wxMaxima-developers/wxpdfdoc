@@ -31,6 +31,7 @@
 wxPdfGradient::wxPdfGradient(wxPdfGradientType type)
 {
   m_type = type;
+  m_n = 0;
 }
 
 wxPdfGradient::~wxPdfGradient()
