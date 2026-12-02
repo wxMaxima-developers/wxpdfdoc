@@ -370,22 +370,30 @@ TestTemplate()
   CHECK(Contains(doc.substr(form, formEnd - form), "/F2 "));
 }
 
-// Fallback also works in embed-all-fonts mode, where fallback fonts are
+// Fallback also works in PDF/A documents, where fallback fonts are
 // subject to the same embedding rules as the current font.
-// (Unicode TrueType fonts like Vera are always embedded, so this mainly
-// checks that both features work together.)
+// (Unicode TrueType/OpenType fonts are always embedded, so this mainly
+// checks that both features work together. A standard font can't be the
+// current font here: PDF/A replaces Helvetica by an installed Unicode font,
+// which usually has the Greek letters itself.)
 static void
-TestEmbedAllFonts()
+TestPdfA1EmbedsFallbackFonts()
 {
   TestDocument pdf;
-  pdf.SetEmbedAllFonts(true);
-  CHECK(pdf.SetFont(wxS("Helvetica"), wxS(""), 12));
-  CHECK(pdf.AddFallbackFont(wxS("Vera")));
-  pdf.Text(10, 20, wxS("x") + PI);
+  pdf.SetPdfA1Conformance(true);
+  CHECK(pdf.AddFont(wxS("Vera"), wxS(""), wxS("vera.xml")));
+  CHECK(pdf.AddFont(wxS("GFSDidot"), wxS(""), wxS("GFSDidot.xml")));
+  CHECK(pdf.SetFont(wxS("Vera"), wxS(""), 12));
+  CHECK(pdf.AddFallbackFont(wxS("GFSDidot")));
+  pdf.Text(10, 20, wxS("x") + ALPHA);
   std::string doc = GetPdf(pdf);
-  CHECK(Contains(GetPageContent(doc), "(x) Tj /F2 12.00 Tf"));
+  // Vera is font 1, GFSDidot (used for alpha) font 2; both are embedded
+  CHECK(Contains(GetPageContent(doc), "/F2 12.00 Tf"));
   CHECK(Contains(doc, "BitstreamVeraSans-Roman"));
+  CHECK(Contains(doc, "GFSDidot"));
   CHECK(Contains(doc, "/FontFile2"));
+  CHECK(Contains(doc, "/FontFile3"));
+  CHECK(!Contains(doc, "/Helvetica"));
 }
 
 // The fonts installed on the system are only searched if requested.
@@ -457,7 +465,7 @@ main(int argc, char** argv)
   TestCombiningMark();
   TestKerningAndJustification();
   TestTemplate();
-  TestEmbedAllFonts();
+  TestPdfA1EmbedsFallbackFonts();
   TestSystemFallback();
   TestSlantedFontIsItalic();
 
